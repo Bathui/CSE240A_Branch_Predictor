@@ -5,7 +5,9 @@
 //  Implement the various branch predictors below as      //
 //  described in the README                               //
 //========================================================//
+#include <limits.h>
 #include <stdio.h>
+#include <string.h>
 #include "predictor.h"
 
 //
@@ -37,10 +39,21 @@ int verbose;
 //TODO: Add your own Branch Predictor data structures here
 //
 
+// Gshare stores one 2-bit counter state per byte.
+static uint32_t gshare_history;
+static uint32_t gshare_history_mask;
+static uint8_t *gshare_counters;
 
 //------------------------------------//
 //        Predictor Functions         //
 //------------------------------------//
+
+static uint32_t
+gshare_index(uint32_t pc)
+{
+  // Keep the configured low bits of the original branch address and history.
+  return (pc ^ gshare_history) & gshare_history_mask;
+}
 
 // Initialize the predictor
 //
@@ -50,6 +63,27 @@ init_predictor()
   //
   //TODO: Initialize Branch Predictor Data Structures
   //
+  if (bpType != GSHARE) {
+    return;
+  }
+
+  if (ghistoryBits < 0 || ghistoryBits > 32 ||
+      (size_t)ghistoryBits >= sizeof(size_t) * CHAR_BIT) {
+    fprintf(stderr, "Invalid Gshare history length: %d\n", ghistoryBits);
+    exit(EXIT_FAILURE);
+  }
+
+  size_t table_entries = (size_t)1 << ghistoryBits;
+  free(gshare_counters);
+  gshare_counters = malloc(table_entries);
+  if (gshare_counters == NULL) {
+    fprintf(stderr, "Could not allocate the Gshare counter table\n");
+    exit(EXIT_FAILURE);
+  }
+
+  memset(gshare_counters, WN, table_entries);
+  gshare_history = 0;
+  gshare_history_mask = (uint32_t)(table_entries - 1);
 }
 
 // Make a prediction for conditional branch instruction at PC 'pc'
@@ -68,6 +102,7 @@ make_prediction(uint32_t pc)
     case STATIC:
       return TAKEN;
     case GSHARE:
+      return gshare_counters[gshare_index(pc)] >= WT ? TAKEN : NOTTAKEN;
     case TOURNAMENT:
     case CUSTOM:
     default:
@@ -88,4 +123,19 @@ train_predictor(uint32_t pc, uint8_t outcome)
   //
   //TODO: Implement Predictor training
   //
+  if (bpType != GSHARE) {
+    return;
+  }
+
+  uint8_t *counter = &gshare_counters[gshare_index(pc)];
+  if (outcome == TAKEN) {
+    if (*counter < ST) {
+      ++*counter;
+    }
+  } else if (*counter > SN) {
+    --*counter;
+  }
+
+  // Train the entry selected by the old history before shifting in the result.
+  gshare_history = ((gshare_history << 1) | outcome) & gshare_history_mask;
 }
