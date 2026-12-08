@@ -1,0 +1,9 @@
+services:
+  dev:
+    image: prodromou87/ucsd_cse240a@sha256:b7e1b13d84fca3b4daf9ea5990a0f28595c215d7192437d00404a29677ecaf06
+    working_dir: /workspace/src
+    volumes:
+      - .:/workspace
+    command: /bin/bash
+    stdin_open: true
+    tty: true
